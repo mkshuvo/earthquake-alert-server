@@ -34,6 +34,7 @@ export default registerAs('app', () => ({
   dragonfly: {
     host: process.env.DRAGONFLY_HOST || process.env.REDIS_HOST || 'localhost',
     port: parseInt(process.env.DRAGONFLY_PORT || process.env.REDIS_PORT || '6379', 10),
+    password: process.env.DRAGONFLY_PASSWORD || process.env.REDIS_PASSWORD || undefined,
     // App-data client knobs (BullMQ side keeps `maxRetriesPerRequest: null`
     // and is not affected by these).
     commandTimeoutMs: parseInt(process.env.DRAGONFLY_COMMAND_TIMEOUT_MS || '500', 10),

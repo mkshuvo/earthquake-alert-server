@@ -875,6 +875,15 @@ export class EarthquakeService implements OnModuleInit, OnApplicationBootstrap {
     };
   }
 
+  async getLatestEarthquakeTime(): Promise<number | null> {
+    const latest = await this.earthquakeModel
+      .findOne()
+      .sort({ 'properties.time': -1 })
+      .select('properties.time')
+      .lean();
+    return (latest as any)?.properties?.time ?? null;
+  }
+
   /**
    * Health check that ACTUALLY exercises Dragonfly with a PING (with
    * timeout) instead of just trusting the cached `status === 'ready'`

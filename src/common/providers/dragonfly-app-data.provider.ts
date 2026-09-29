@@ -27,6 +27,7 @@ export const DragonflyAppDataProvider: Provider = {
     const logger = new Logger('DragonflyAppDataProvider');
     const host = configService.get<string>('app.dragonfly.host', 'localhost');
     const port = configService.get<number>('app.dragonfly.port', 6379);
+    const password = configService.get<string>('app.dragonfly.password');
 
     // Timeouts (ms) are configurable so prod can tune. Defaults are tight
     // enough to never make a single HTTP request wait longer than ~1s
@@ -51,6 +52,7 @@ export const DragonflyAppDataProvider: Provider = {
     const client = new Redis({
       host,
       port,
+      ...(password ? { password } : {}),
       commandTimeout,
       connectTimeout,
       maxRetriesPerRequest,

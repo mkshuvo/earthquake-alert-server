@@ -22,12 +22,16 @@ import appConfig from './config/app.config';
       inject: [ConfigService],
     }),
     BullModule.forRootAsync({
-      useFactory: async (configService: ConfigService) => ({
-        connection: {
-          host: configService.get<string>('app.dragonfly.host'),
-          port: configService.get<number>('app.dragonfly.port'),
-        },
-      }),
+      useFactory: async (configService: ConfigService) => {
+        const password = configService.get<string>('app.dragonfly.password');
+        return {
+          connection: {
+            host: configService.get<string>('app.dragonfly.host'),
+            port: configService.get<number>('app.dragonfly.port'),
+            ...(password ? { password } : {}),
+          },
+        };
+      },
       inject: [ConfigService],
     }),
     ScheduleModule.forRoot(),

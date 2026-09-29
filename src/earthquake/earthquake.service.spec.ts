@@ -181,4 +181,33 @@ describe('EarthquakeService', () => {
       expect(result.details.dragonflyLatencyMs).toBeGreaterThanOrEqual(0);
     });
   });
+
+  describe('getLatestEarthquakeTime', () => {
+    it('should return timestamp of most recent earthquake', async () => {
+      const time = 1788925564016;
+      model.findOne = jest.fn().mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue({ properties: { time } }),
+          }),
+        }),
+      });
+
+      const result = await service.getLatestEarthquakeTime();
+      expect(result).toBe(time);
+    });
+
+    it('should return null if no records found', async () => {
+      model.findOne = jest.fn().mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue(null),
+          }),
+        }),
+      });
+
+      const result = await service.getLatestEarthquakeTime();
+      expect(result).toBeNull();
+    });
+  });
 });

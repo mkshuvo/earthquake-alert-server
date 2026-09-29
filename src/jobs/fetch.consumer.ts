@@ -29,9 +29,16 @@ export class FetchConsumer extends WorkerHost {
       const newEarthquakes =
         await this.earthquakeService.fetchAndProcess(feedType);
 
-      // Check for alerts
+      // Check for alerts (only alert on recent earthquakes, e.g. within 2 hours,
+      // to avoid triggering stale notifications during historical backfill)
+      const alertWindowMs = 2 * 60 * 60 * 1000;
+      const now = Date.now();
+
       for (const earthquake of newEarthquakes) {
-        if (earthquake.magnitude >= this.minMagnitudeAlert) {
+        const quakeTime = new Date(earthquake.timestamp).getTime();
+        const isRecent = now - quakeTime < alertWindowMs;
+
+        if (earthquake.magnitude >= this.minMagnitudeAlert && isRecent) {
           this.logger.log(
             `Significant earthquake detected: ${earthquake.id} (${earthquake.magnitude}M). Scheduling alert.`,
           );
