@@ -10,6 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PushService } from './push.service';
 import { WebPushService } from './web-push.service';
+import { WebPushFanoutResult } from './push.types';
 import { MqttService } from '../common/services/mqtt.service';
 
 /**
@@ -35,6 +36,7 @@ export class AlertsTestController {
     devices: number;
     accepted: number;
     rejected: number;
+    web: WebPushFanoutResult;
   }> {
     const expected = this.configService.get<string>(
       'app.alerting.testToken',
