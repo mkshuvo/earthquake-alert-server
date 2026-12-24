@@ -186,17 +186,29 @@ export class EarthquakeService implements OnModuleInit, OnApplicationBootstrap {
 
   // -------- Dragonfly ops (all bounded by the safe client) --------
 
+  /**
+   * ZSET score for the by-time index: the earthquake's own occurrence
+   * time (ms). Scoring by write time made zrevrange windows reflect
+   * insertion order instead of event order — the warmer's time-descending
+   * iteration even inverted it — so the homepage showed backfilled batches
+   * above genuinely newer events (2026-12-24 incident).
+   */
+  private eventScoreMs(event: EarthquakeEvent): number {
+    const ms = new Date(event.timestamp).getTime();
+    return Number.isFinite(ms) ? ms : Date.now();
+  }
+
   private async saveToDragonfly(earthquake: EarthquakeEvent): Promise<void> {
     const pipeline = this.dragonfly.pipeline();
     const dataKey = `${this.DATA_KEY_PREFIX}${earthquake.id}`;
-    const writeScore = Date.now(); // <-- changed: score = write time
+    const score = this.eventScoreMs(earthquake); // score = event time
     pipeline.set(
       dataKey,
       JSON.stringify(earthquake),
       'EX',
       this.earthquakeDataTtlSeconds,
     );
-    pipeline.zadd(this.ZSET_KEY, writeScore, earthquake.id);
+    pipeline.zadd(this.ZSET_KEY, score, earthquake.id);
     // Hard cap on the ZSET size so a long-running instance can never
     // let the index grow unbounded (defense in depth; the periodic
     // cleanup also enforces a cap).
@@ -209,12 +221,11 @@ export class EarthquakeService implements OnModuleInit, OnApplicationBootstrap {
   }
 
   /**
-   * Cleanup of stale ZSET entries — only ones whose data key has actually
-   * expired (lazy, exact) and ones whose write-time is older than 2x
-   * the data TTL (defensive cap in case a data key was lost on
-   * snapshot-restore, etc.). This never deletes entries based on the
-   * earthquake's own timestamp, so a 30-day-old quake from the
-   * `significant_month` feed stays in the cache for its full TTL.
+   * Cleanup of stale ZSET entries. The ZSET is scored by event time, so
+   * the index is bounded to the warmer's lookback window: entries older
+   * than that are never rewritten by the warmer and their data keys have
+   * expired with the same TTL. Dead data keys are dropped lazily (exact
+   * EXISTS check). Entries inside the window are never touched.
    */
   @Cron(CronExpression.EVERY_10_MINUTES)
   async cleanupStaleData(): Promise<void> {
@@ -223,16 +234,18 @@ export class EarthquakeService implements OnModuleInit, OnApplicationBootstrap {
       return;
     }
     try {
-      // 1. Hard cap: anything written more than 2x TTL ago is fair game.
-      const writeCutoff = Date.now() - 2 * this.earthquakeDataTtlSeconds * 1000;
-      const capped = await this.dragonfly.zremrangebyscore(
+      // 1. Bound the index to the warmer's window: anything whose event
+      // time is older than the lookback is dead weight (never rewritten,
+      // data key expired).
+      const lookbackCutoff = Date.now() - this.warmerLookbackMs;
+      const pruned = await this.dragonfly.zremrangebyscore(
         this.ZSET_KEY,
         '-inf',
-        writeCutoff,
+        lookbackCutoff,
       );
-      if (capped > 0) {
+      if (pruned > 0) {
         this.logger.log(
-          `Cleanup: removed ${capped} ZSET entries older than 2x TTL`,
+          `Cleanup: pruned ${pruned} ZSET entries older than the warmer lookback`,
         );
       }
 
@@ -314,7 +327,7 @@ export class EarthquakeService implements OnModuleInit, OnApplicationBootstrap {
 
       for await (const doc of cursor) {
         const event = this.docToEvent(doc);
-        // Pipeline: SET with TTL + ZADD with write-time score
+        // Pipeline: SET with TTL + ZADD with event-time score
         const pipeline = this.dragonfly.pipeline();
         pipeline.set(
           `${this.DATA_KEY_PREFIX}${event.id}`,
@@ -322,7 +335,7 @@ export class EarthquakeService implements OnModuleInit, OnApplicationBootstrap {
           'EX',
           this.earthquakeDataTtlSeconds,
         );
-        pipeline.zadd(this.ZSET_KEY, Date.now(), event.id);
+        pipeline.zadd(this.ZSET_KEY, this.eventScoreMs(event), event.id);
         batch.push(pipeline.exec());
         batchCount++;
         written++;
@@ -585,9 +598,9 @@ export class EarthquakeService implements OnModuleInit, OnApplicationBootstrap {
 
           if (validData.length === ids.length) {
             this.recordHit();
-            // The ZSET is scored by write time, which is only an eviction
-            // mechanism — the read contract is occurrence-time order
-            // (newest first), matching the MongoDB fallback.
+            // Defensive invariant: the read contract is occurrence-time
+            // order (newest first), matching the MongoDB fallback, even if
+            // ZSET score semantics ever drift again.
             return validData.sort((a, b) => {
               const ta = new Date(a.timestamp).getTime();
               const tb = new Date(b.timestamp).getTime();

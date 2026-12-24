@@ -21,6 +21,7 @@ const mockDragonflyInstance = {
   zrevrange: jest.fn(),
   zrange: jest.fn(),
   zremrangebyscore: jest.fn().mockResolvedValue(0),
+  zremrangebyrank: jest.fn().mockResolvedValue(0),
   zrem: jest.fn(),
   exists: jest.fn().mockResolvedValue(0),
   ping: jest.fn().mockResolvedValue('PONG'),
@@ -222,6 +223,87 @@ describe('EarthquakeService', () => {
       await service.findAll({ limit: 10 });
 
       expect(model.sort).toHaveBeenCalledWith({ 'properties.time': -1 });
+    });
+  });
+
+  describe('ZSET score contract (event time)', () => {
+    it('saveToDragonfly scores ZADD by event time, not write time', async () => {
+      const eventTime = Date.now() - 5 * 3_600_000;
+      const event = {
+        id: 'scored-1',
+        magnitude: 4.2,
+        location: { latitude: 0, longitude: 0, place: 'Test' },
+        depth: 10,
+        timestamp: new Date(eventTime),
+        url: '',
+        alert: null,
+        tsunami: 0,
+        processed: false,
+        notificationSent: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      await (service as any).saveToDragonfly(event);
+
+      expect(mockPipeline.zadd).toHaveBeenCalledWith(
+        'eq:ids:bytime',
+        eventTime,
+        'scored-1',
+      );
+    });
+
+    it('warmer scores every ZADD by event time', async () => {
+      const t1 = Date.now() - 60_000; // newer
+      const t2 = Date.now() - 2 * 3_600_000; // older
+      const docs = [
+        {
+          id: 'new',
+          properties: { mag: 4.1, time: t1, place: 'New' },
+          geometry: { coordinates: [0, 0, 10] },
+        },
+        {
+          id: 'old',
+          properties: { mag: 4.2, time: t2, place: 'Old' },
+          geometry: { coordinates: [0, 0, 10] },
+        },
+      ];
+      const cursor: any = {
+        lean: () => cursor,
+        [Symbol.asyncIterator]: () => {
+          let i = 0;
+          return {
+            next: () =>
+              Promise.resolve(
+                i < docs.length
+                  ? { value: docs[i++], done: false }
+                  : { value: undefined, done: true },
+              ),
+          };
+        },
+      };
+      model.limit.mockReturnValue(cursor);
+
+      await service.warmCacheFromMongo();
+
+      expect(mockPipeline.zadd.mock.calls).toEqual([
+        ['eq:ids:bytime', t1, 'new'],
+        ['eq:ids:bytime', t2, 'old'],
+      ]);
+    });
+
+    it('cleanup prunes the index at the warmer lookback boundary', async () => {
+      mockDragonflyInstance.zrange.mockResolvedValue([]);
+      const before = Date.now();
+
+      await service.cleanupStaleData();
+
+      const call = mockDragonflyInstance.zremrangebyscore.mock.calls[0];
+      expect(call[0]).toBe('eq:ids:bytime');
+      expect(call[1]).toBe('-inf');
+      // Default lookback is 24h (mockConfigService returns defaults).
+      expect(call[2]).toBeGreaterThanOrEqual(before - 24 * 3_600_000 - 5_000);
+      expect(call[2]).toBeLessThanOrEqual(Date.now() - 24 * 3_600_000 + 5_000);
     });
   });
 
