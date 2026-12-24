@@ -1,5 +1,6 @@
 import {
   IsIn,
+  IsOptional,
   IsString,
   MaxLength,
   Matches,
@@ -24,4 +25,10 @@ export class UnregisterDeviceDto {
   @IsString()
   @MaxLength(500)
   token!: string;
+
+  // Optional: the mobile app sends platform alongside token; the global
+  // ValidationPipe forbids non-whitelisted properties, so accept it.
+  @IsOptional()
+  @IsIn(['android', 'ios', 'web'])
+  platform?: DevicePlatform;
 }
