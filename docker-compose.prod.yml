@@ -3,9 +3,11 @@ version: '3.8'
 services:
   app: 
     container_name: ea-worker
+    image: earthquake_alert_server_app:latest
     build:
       context: .
       dockerfile: Dockerfile
+      network: host
     restart: unless-stopped
     ports:
       - "127.0.0.1:51763:6000"
@@ -55,7 +57,7 @@ services:
 
   dragonfly:
     container_name: ea-dragonfly
-    image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.27.1
+    image: dragonflydb/dragonfly:v1.27.1
     restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
