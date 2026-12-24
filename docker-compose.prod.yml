@@ -40,6 +40,13 @@ services:
       # Canary token passthrough: set ALERT_TEST_TOKEN in the host env or
       # .env at deploy time (never commit the value). Unset => disabled.
       ALERT_TEST_TOKEN: ${ALERT_TEST_TOKEN:-}
+      # Web-push VAPID keypair passthrough (host env / .env at deploy time).
+      # If unset AND no .env inside the container, the server generates a
+      # keypair at boot via scripts/generate-vapid-keys.js — prefer setting
+      # them explicitly so keys survive image rebuilds unchanged.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-https://quakenow.ovh}
 
   mongo:  
     container_name: ea-mongodb
