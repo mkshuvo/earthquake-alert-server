@@ -9,8 +9,10 @@ services:
       dockerfile: Dockerfile
       network: host
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:51763:6000"
+    # Host port mapping intentionally omitted: quakenow-nginx reaches this
+    # container via DNS (ea-worker:6000) on earthquake_network, and a host
+    # binding re-triggers a leaked kiri-forge port reservation on this VPS
+    # (2026-12-24 incident). Use `docker exec ea-worker` for direct access.
     depends_on:
       mongo:
         condition: service_healthy
