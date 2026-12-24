@@ -8,7 +8,10 @@
  *   never world-readable.
  * - NEVER prints private (or public) key material to stdout.
  *
- * Usage: node scripts/generate-vapid-keys.js   (cwd = repo root)
+ * Usage: node scripts/generate-vapid-keys.js [target-env-file]  (cwd = repo root)
+ *        Defaults to .env — pass an explicit gitignored file (e.g. .env.prod)
+ *        when the repo's .env is git-tracked, so key material never lands in
+ *        a tracked file.
  */
 'use strict';
 
@@ -16,7 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const webpush = require('web-push');
 
-const envPath = path.join(process.cwd(), '.env');
+const envPath = path.resolve(process.cwd(), process.argv[2] || '.env');
 
 // Restrictive umask for anything this script creates or modifies.
 process.umask(0o077);

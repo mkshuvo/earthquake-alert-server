@@ -53,3 +53,6 @@ TEST_RESULTS_*.md
 
 # Generated reports
 /test-reports
+
+# Production env (secrets) — never tracked
+.env.prod
