@@ -5,6 +5,7 @@ import { AlertConsumer } from './alert.consumer';
 import { EarthquakeService } from '../earthquake/earthquake.service';
 import { AlertDispatcherService } from '../push/alert-dispatcher.service';
 import { PushService } from '../push/push.service';
+import { WebPushService } from '../push/web-push.service';
 import { AlertDecision } from '../push/push.types';
 import { EarthquakeEvent } from '../earthquake/schemas/earthquake.schema';
 
@@ -42,6 +43,7 @@ describe('AlertConsumer', () => {
     escalationDelaysMs: jest.Mock;
   };
   let mockPushService: { sendAlert: jest.Mock };
+  let mockWebPushService: { fanOutAlert: jest.Mock };
   let mockAlertQueue: { add: jest.Mock };
   let logSpy: jest.SpyInstance;
 
@@ -68,6 +70,14 @@ describe('AlertConsumer', () => {
         invalidTokens: [],
       }),
     };
+    mockWebPushService = {
+      fanOutAlert: jest.fn().mockResolvedValue({
+        devices: 1,
+        sent: 1,
+        failed: 0,
+        dead: 0,
+      }),
+    };
     mockAlertQueue = { add: jest.fn().mockResolvedValue({ id: 'esc-1' }) };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -76,6 +86,7 @@ describe('AlertConsumer', () => {
         { provide: EarthquakeService, useValue: mockEarthquakeService },
         { provide: AlertDispatcherService, useValue: mockDispatcher },
         { provide: PushService, useValue: mockPushService },
+        { provide: WebPushService, useValue: mockWebPushService },
         {
           provide: getQueueToken('earthquake-alert'),
           useValue: mockAlertQueue,
@@ -244,6 +255,85 @@ describe('AlertConsumer', () => {
     );
     expect(mockAlertQueue.add).not.toHaveBeenCalled();
     expect(result).toEqual({ sent: true, priority: 'high', revision: 1, isUpdate: false });
+  });
+
+  describe('web-push channel', () => {
+    it('fans out to BOTH web-push and Expo with the contract payload', async () => {
+      mockDispatcher.decide.mockResolvedValue(decision({ priority: 'high' }));
+
+      await consumer.process({
+        name: 'send-alert',
+        data: makeEvent({ id: 'q-web', magnitude: 5.4 }),
+        timestamp: Date.now(),
+      } as never);
+
+      expect(mockWebPushService.fanOutAlert).toHaveBeenCalledWith({
+        title: '🌍 M5.4 — Japan region',
+        body: 'Japan region\nDepth: 10km',
+        id: 'q-web',
+        magnitude: 5.4,
+        place: 'Japan region',
+        priority: 'high',
+      });
+      // Expo path still runs with the same title/priority.
+      expect(mockPushService.sendAlert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: '🌍 M5.4 — Japan region',
+          priority: 'high',
+        }),
+      );
+    });
+
+    it('web-push UPDATE revisions keep the UPDATE title prefix', async () => {
+      mockDispatcher.decide.mockResolvedValue(
+        decision({ isUpdate: true, revision: 2 }),
+      );
+
+      await consumer.process({
+        name: 'send-alert',
+        data: makeEvent({ magnitude: 4.9 }),
+        timestamp: Date.now(),
+      } as never);
+
+      const webInput = mockWebPushService.fanOutAlert.mock.calls[0]?.[0] as {
+        title: string;
+      };
+      expect(webInput.title).toMatch(/^UPDATE/);
+    });
+
+    it('a web-push fan-out crash does NOT block the Expo path or fail the job', async () => {
+      mockWebPushService.fanOutAlert.mockRejectedValue(
+        new Error('mongo down for push_subscriptions'),
+      );
+
+      const result = await consumer.process({
+        name: 'send-alert',
+        data: makeEvent(),
+        timestamp: Date.now(),
+      } as never);
+
+      expect(mockPushService.sendAlert).toHaveBeenCalled();
+      expect(result).toEqual({
+        sent: true,
+        priority: 'medium',
+        revision: 1,
+        isUpdate: false,
+      });
+    });
+
+    it('skips web-push when no alert is warranted', async () => {
+      mockDispatcher.decide.mockResolvedValue(
+        decision({ shouldAlert: false }),
+      );
+
+      await consumer.process({
+        name: 'send-alert',
+        data: makeEvent(),
+        timestamp: Date.now(),
+      } as never);
+
+      expect(mockWebPushService.fanOutAlert).not.toHaveBeenCalled();
+    });
   });
 
   it('propagates delivery failures so BullMQ retries the job', async () => {

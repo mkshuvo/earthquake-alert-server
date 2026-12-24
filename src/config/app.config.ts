@@ -122,4 +122,14 @@ export default registerAs('app', () => ({
     // Canary endpoint token (x-admin-token). Unset => endpoint disabled.
     testToken: process.env.ALERT_TEST_TOKEN || undefined,
   },
+
+  // Web-push (VAPID) — browser delivery channel.
+  // Keys are stable: set once in .env / compose env. If missing at boot the
+  // server runs scripts/generate-vapid-keys.js (umask 077) and persists them
+  // to .env. Subject is the contact URL baked into VAPID headers.
+  webpush: {
+    vapidPublicKey: process.env.VAPID_PUBLIC_KEY || undefined,
+    vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || undefined,
+    vapidSubject: process.env.VAPID_SUBJECT || 'https://quakenow.ovh',
+  },
 }));

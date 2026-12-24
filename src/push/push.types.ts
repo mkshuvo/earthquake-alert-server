@@ -49,6 +49,33 @@ export interface AlertDecision {
   revision: number;
 }
 
+/** Raw browser PushSubscription.toJSON() shape accepted by /api/push/subscribe. */
+export interface WebPushSubscriptionDto {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  expirationTime?: number | null;
+}
+
+/** Alert fields the web-push fan-out needs (channel-agnostic input). */
+export interface WebPushAlertInput {
+  title: string;
+  body: string;
+  id: string;
+  magnitude: number;
+  place: string;
+  priority: AlertPriority;
+}
+
+export interface WebPushFanoutResult {
+  devices: number;
+  sent: number;
+  failed: number;
+  dead: number;
+}
+
 /** Shape of the alert-state document used for revision / proximity dedupe. */
 export interface AlertStateLike {
   quakeId: string;

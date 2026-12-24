@@ -4,6 +4,7 @@ import { Logger } from '@nestjs/common';
 import { EarthquakeService } from '../earthquake/earthquake.service';
 import { AlertDispatcherService } from '../push/alert-dispatcher.service';
 import { PushService } from '../push/push.service';
+import { WebPushService } from '../push/web-push.service';
 import { AlertDecision, AlertPriority } from '../push/push.types';
 import { EarthquakeEvent } from '../earthquake/schemas/earthquake.schema';
 
@@ -43,6 +44,7 @@ export class AlertConsumer extends WorkerHost {
     private earthquakeService: EarthquakeService,
     private alertDispatcher: AlertDispatcherService,
     private pushService: PushService,
+    private webPushService: WebPushService,
     @InjectQueue('earthquake-alert') private alertQueue: Queue,
   ) {
     super();
@@ -118,15 +120,38 @@ export class AlertConsumer extends WorkerHost {
       decision.priority,
     );
 
-    // 2. Phone push fan-out.
+    // 2. Alert copy shared by both push channels.
     const title = decision.isUpdate
       ? `UPDATE 🌍 M${earthquake.magnitude} — ${earthquake.location.place}`
       : `🌍 M${earthquake.magnitude} — ${earthquake.location.place}`;
+    const body = `${earthquake.location.place}\nDepth: ${earthquake.depth}km${
+      earthquake.tsunami ? '\n⚠️ Tsunami flag set' : ''
+    }`;
+
+    // 3. Web-push fan-out (browser subscriptions). Fully isolated: any
+    //    error here must never block the Expo push path or the job.
+    let webPushResult = { devices: 0, sent: 0, failed: 0, dead: 0 };
+    try {
+      webPushResult = await this.webPushService.fanOutAlert({
+        title,
+        body,
+        id: earthquake.id,
+        magnitude: earthquake.magnitude,
+        place: earthquake.location.place,
+        priority: decision.priority,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Web-push fan-out errored for ${earthquake.id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+
+    // 4. Expo phone push fan-out.
     const pushResult = await this.pushService.sendAlert({
       title,
-      body: `${earthquake.location.place}\nDepth: ${earthquake.depth}km${
-        earthquake.tsunami ? '\n⚠️ Tsunami flag set' : ''
-      }`,
+      body,
       data: {
         id: earthquake.id,
         magnitude: earthquake.magnitude,
@@ -140,7 +165,7 @@ export class AlertConsumer extends WorkerHost {
       priority: decision.priority,
     });
 
-    // 3. Per-event telemetry: detected → push-accepted latency.
+    // 5. Per-event telemetry: detected → push-accepted latency.
     const latencyMs = Date.now() - detectedAt;
     this.logger.log(
       JSON.stringify({
@@ -154,6 +179,10 @@ export class AlertConsumer extends WorkerHost {
         accepted: pushResult.accepted,
         rejected: pushResult.rejected,
         invalidTokens: pushResult.invalidTokens.length,
+        webDevices: webPushResult.devices,
+        webSent: webPushResult.sent,
+        webFailed: webPushResult.failed,
+        webDead: webPushResult.dead,
         latencyMs,
       }),
     );
