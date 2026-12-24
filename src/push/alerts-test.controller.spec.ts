@@ -6,11 +6,13 @@ import {
 } from '@nestjs/common';
 import { AlertsTestController } from './alerts-test.controller';
 import { PushService } from './push.service';
+import { WebPushService } from './web-push.service';
 import { MqttService } from '../common/services/mqtt.service';
 
 describe('AlertsTestController (canary)', () => {
   let controller: AlertsTestController;
   let mockPushService: { sendAlert: jest.Mock };
+  let mockWebPushService: { fanOutAlert: jest.Mock };
   let mockMqttService: { publishTestAlert: jest.Mock };
   let mockConfigService: { get: jest.Mock };
 
@@ -21,6 +23,14 @@ describe('AlertsTestController (canary)', () => {
         accepted: 1,
         rejected: 0,
         invalidTokens: [],
+      }),
+    };
+    mockWebPushService = {
+      fanOutAlert: jest.fn().mockResolvedValue({
+        devices: 2,
+        sent: 2,
+        failed: 0,
+        dead: 0,
       }),
     };
     mockMqttService = {
@@ -36,6 +46,7 @@ describe('AlertsTestController (canary)', () => {
       controllers: [AlertsTestController],
       providers: [
         { provide: PushService, useValue: mockPushService },
+        { provide: WebPushService, useValue: mockWebPushService },
         { provide: MqttService, useValue: mockMqttService },
         { provide: ConfigService, useValue: mockConfigService },
       ],
@@ -74,8 +85,19 @@ describe('AlertsTestController (canary)', () => {
       }),
     );
     expect(mockMqttService.publishTestAlert).toHaveBeenCalled();
+    expect(mockWebPushService.fanOutAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: expect.stringContaining('🧪'),
+        priority: 'critical',
+      }),
+    );
     expect(result).toEqual(
-      expect.objectContaining({ sent: true, devices: 1, accepted: 1 }),
+      expect.objectContaining({
+        sent: true,
+        devices: 1,
+        accepted: 1,
+        web: expect.objectContaining({ devices: 2, sent: 2 }),
+      }),
     );
   });
 });

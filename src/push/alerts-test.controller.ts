@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PushService } from './push.service';
+import { WebPushService } from './web-push.service';
 import { MqttService } from '../common/services/mqtt.service';
 
 /**
@@ -20,6 +21,7 @@ import { MqttService } from '../common/services/mqtt.service';
 export class AlertsTestController {
   constructor(
     private readonly pushService: PushService,
+    private readonly webPushService: WebPushService,
     private readonly mqttService: MqttService,
     private readonly configService: ConfigService,
   ) {}
@@ -55,11 +57,23 @@ export class AlertsTestController {
     });
     await this.mqttService.publishTestAlert();
 
+    // Also fan out to web-push subscriptions (browsers/PWAs), not just Expo
+    // devices — otherwise the canary proves nothing for browser subscribers.
+    const webResult = await this.webPushService.fanOutAlert({
+      title: '🧪 QuakeNow test alert',
+      body: 'Push channel canary — if you see this, delivery works.',
+      id: `canary-${startedAt}`,
+      magnitude: 0,
+      place: 'test',
+      priority: 'critical',
+    });
+
     return {
       sent: true,
       devices: result.devices,
       accepted: result.accepted,
       rejected: result.rejected,
+      web: webResult,
     };
   }
 
