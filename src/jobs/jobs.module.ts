@@ -5,6 +5,7 @@ import { FetchConsumer } from './fetch.consumer';
 import { AlertConsumer } from './alert.consumer';
 import { EarthquakeModule } from '../earthquake/earthquake.module';
 import { CommonModule } from '../common/common.module';
+import { PushModule } from '../push/push.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { CommonModule } from '../common/common.module';
     ),
     EarthquakeModule,
     CommonModule,
+    PushModule,
   ],
   providers: [FetchProducer, FetchConsumer, AlertConsumer],
   exports: [FetchProducer],

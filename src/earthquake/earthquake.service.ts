@@ -12,6 +12,7 @@ import {
 } from './schemas/earthquake.schema';
 import { EarthquakeGateway } from './gateways/earthquake.gateway';
 import { MqttService } from '../common/services/mqtt.service';
+import { AlertPriority } from '../push/push.types';
 import { DRAGONFLY_APP_CLIENT } from '../common/providers/dragonfly-app-data.provider';
 import {
   EarthquakeQueryDto,
@@ -848,9 +849,12 @@ export class EarthquakeService implements OnModuleInit, OnApplicationBootstrap {
     return `search:${JSON.stringify(norm)}`;
   }
 
-  async processEarthquakeAlert(earthquake: EarthquakeEvent): Promise<void> {
+  async processEarthquakeAlert(
+    earthquake: EarthquakeEvent,
+    priority?: AlertPriority,
+  ): Promise<void> {
     try {
-      await this.mqttService.publishEarthquakeAlert(earthquake);
+      await this.mqttService.publishEarthquakeAlert(earthquake, priority);
       await this.earthquakeModel.updateOne(
         { id: earthquake.id },
         { notificationSent: true },

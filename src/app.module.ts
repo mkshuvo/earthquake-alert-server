@@ -6,6 +6,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { EarthquakeModule } from './earthquake/earthquake.module';
 import { CommonModule } from './common/common.module';
 import { JobsModule } from './jobs/jobs.module';
+import { PushModule } from './push/push.module';
 import appConfig from './config/app.config';
 
 @Module({
@@ -38,6 +39,7 @@ import appConfig from './config/app.config';
     EarthquakeModule,
     CommonModule,
     JobsModule,
+    PushModule,
   ],
   providers: [],
   exports: [MongooseModule],

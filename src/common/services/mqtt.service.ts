@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import * as mqtt from 'mqtt';
 import { EarthquakeEvent } from '../../earthquake/schemas/earthquake.schema';
+import { AlertPriority } from '../../push/push.types';
 
 @Injectable()
 export class MqttService implements OnModuleInit, OnModuleDestroy {
@@ -82,15 +83,21 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async publishEarthquakeAlert(earthquake: EarthquakeEvent): Promise<void> {
+  async publishEarthquakeAlert(
+    earthquake: EarthquakeEvent,
+    priority?: AlertPriority,
+  ): Promise<void> {
     if (!this.client || !this.client.connected) {
       this.logger.warn('MQTT client is not connected, unable to publish alert');
       return;
     }
 
     try {
-      const priority = this.getPriorityLevel(earthquake.magnitude);
-      const topic = `earthquake/alert/${priority}`;
+      // Two-tier dispatcher priority wins when provided; otherwise fall
+      // back to the legacy magnitude-based mapping.
+      const resolvedPriority: AlertPriority | 'low' =
+        priority ?? this.getPriorityLevel(earthquake.magnitude);
+      const topic = `earthquake/alert/${resolvedPriority}`;
 
       const payload = {
         title: `🌍 Earthquake Alert - M${earthquake.magnitude}`,
@@ -104,7 +111,7 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
           alert: earthquake.alert,
           tsunami: earthquake.tsunami,
           publishedAt: new Date(),
-          priority,
+          priority: resolvedPriority,
         },
       };
 
@@ -145,6 +152,30 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
     if (magnitude >= 5.5) return 'high';
     if (magnitude >= 4.0) return 'medium';
     return 'low';
+  }
+
+  async publishTestAlert(): Promise<void> {
+    if (!this.client || !this.client.connected) {
+      this.logger.warn('MQTT client is not connected, unable to publish test alert');
+      return;
+    }
+
+    const payload = {
+      title: '🧪 QuakeNow test alert',
+      body: 'Push/MQTT channel canary — delivery check, no action needed.',
+      data: { test: true, publishedAt: new Date().toISOString() },
+    };
+
+    await new Promise<void>((resolve, reject) => {
+      this.client!.publish(
+        'earthquake/alert/test',
+        JSON.stringify(payload),
+        { qos: 1, retain: false },
+        (error) => (error ? reject(error) : resolve()),
+      );
+    });
+
+    this.logger.log('Published test alert to earthquake/alert/test');
   }
 
   async publishHeartbeat(): Promise<void> {

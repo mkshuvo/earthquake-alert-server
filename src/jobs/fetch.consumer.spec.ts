@@ -3,6 +3,8 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { FetchConsumer } from './fetch.consumer';
 import { EarthquakeService } from '../earthquake/earthquake.service';
+import { AlertDispatcherService } from '../push/alert-dispatcher.service';
+import { AlertDecision } from '../push/push.types';
 import { EarthquakeEvent } from '../earthquake/schemas/earthquake.schema';
 
 describe('FetchConsumer', () => {
@@ -11,7 +13,17 @@ describe('FetchConsumer', () => {
   let mockAlertQueue: any;
   let mockConfigService: any;
 
+  // Two-tier dispatch mock: mirrors the approved tier rules closely enough
+  // for these legacy expectations (global threshold M>=4.0 within 2h).
+  const tieredDecide = jest.fn(async (quake: EarthquakeEvent): Promise<AlertDecision> => ({
+    shouldAlert: quake.magnitude >= 4.0,
+    priority: quake.magnitude >= 5 ? 'high' : 'medium',
+    isUpdate: false,
+    revision: 1,
+  }));
+
   beforeEach(async () => {
+    jest.clearAllMocks();
     mockEarthquakeService = {
       fetchAndProcess: jest.fn().mockResolvedValue([]),
     };
@@ -33,6 +45,10 @@ describe('FetchConsumer', () => {
         {
           provide: EarthquakeService,
           useValue: mockEarthquakeService,
+        },
+        {
+          provide: AlertDispatcherService,
+          useValue: { decide: tieredDecide },
         },
         {
           provide: getQueueToken('earthquake-alert'),
