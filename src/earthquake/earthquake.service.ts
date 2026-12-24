@@ -585,7 +585,14 @@ export class EarthquakeService implements OnModuleInit, OnApplicationBootstrap {
 
           if (validData.length === ids.length) {
             this.recordHit();
-            return validData;
+            // The ZSET is scored by write time, which is only an eviction
+            // mechanism — the read contract is occurrence-time order
+            // (newest first), matching the MongoDB fallback.
+            return validData.sort((a, b) => {
+              const ta = new Date(a.timestamp).getTime();
+              const tb = new Date(b.timestamp).getTime();
+              return tb - ta;
+            });
           }
           this.recordMiss('incomplete');
         } else {

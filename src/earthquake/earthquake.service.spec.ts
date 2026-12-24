@@ -174,6 +174,57 @@ describe('EarthquakeService', () => {
     });
   });
 
+  describe('findAll', () => {
+    const cacheEntry = (id: string, hoursAgo: number) => ({
+      id,
+      magnitude: 4.2,
+      location: { latitude: 0, longitude: 0, place: `Place ${id}` },
+      depth: 10,
+      timestamp: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
+      url: '',
+      alert: null,
+      tsunami: 0,
+      processed: false,
+      notificationSent: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    it('should return cache results sorted newest-first by occurrence time', async () => {
+      // The ZSET is scored by write time, so ids come back in an order
+      // that is arbitrary relative to earthquake occurrence time.
+      mockDragonflyInstance.zrevrange.mockResolvedValue(['mid', 'old', 'new']);
+      const entries: Record<string, any> = {
+        old: cacheEntry('old', 3),
+        mid: cacheEntry('mid', 2),
+        new: cacheEntry('new', 1),
+      };
+      mockDragonflyInstance.mget.mockImplementation((...keys: string[]) =>
+        Promise.resolve(
+          keys.map((key) =>
+            JSON.stringify(entries[key.replace('eq:data:', '')]),
+          ),
+        ),
+      );
+
+      const result = await service.findAll({ limit: 10 });
+
+      expect(result.map((e) => e.id)).toEqual(['new', 'mid', 'old']);
+      const times = result.map((e) => new Date(e.timestamp).getTime());
+      expect(times).toEqual([...times].sort((a, b) => b - a));
+    });
+
+    it('should fall back to MongoDB sorted by occurrence time descending', async () => {
+      mockDragonflyInstance.zrevrange.mockResolvedValue([]);
+      model.limit.mockReturnThis();
+      model.skip.mockResolvedValue([]);
+
+      await service.findAll({ limit: 10 });
+
+      expect(model.sort).toHaveBeenCalledWith({ 'properties.time': -1 });
+    });
+  });
+
   describe('getHealthCheck', () => {
     it('should report dragonfly as connected when ping returns PONG', async () => {
       const result = await service.getHealthCheck();
