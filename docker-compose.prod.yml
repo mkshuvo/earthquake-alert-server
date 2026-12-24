@@ -37,6 +37,9 @@ services:
       MONGODB_URI: "mongodb://root:root@ea-mongodb:27017/earthquake_db?authSource=admin"
       MONGO_CLOUD_URL: "mongodb+srv://admin:iamshuvo123@earthquake.a0xu3p0.mongodb.net/?retryWrites=true&w=majority"
       CORS_ORIGIN: "https://quakenow.ovh,https://www.quakenow.ovh,http://quakenow.ovh,http://www.quakenow.ovh"
+      # Canary token passthrough: set ALERT_TEST_TOKEN in the host env or
+      # .env at deploy time (never commit the value). Unset => disabled.
+      ALERT_TEST_TOKEN: ${ALERT_TEST_TOKEN:-}
 
   mongo:  
     container_name: ea-mongodb
@@ -111,25 +114,6 @@ services:
     volumes:
       - ./emqx_data:/opt/emqx/data
       - ./emqx_logs:/opt/emqx/log
-
-  rabbitmq:
-    container_name: rabbitmq
-    image: rabbitmq:3-management
-    restart: unless-stopped
-    hostname: rabbitmq
-    ports:
-      - "127.0.0.1:42107:5672"
-      - "127.0.0.1:49876:15672"
-    environment:
-      RABBITMQ_DEFAULT_USER: rabbit
-      RABBITMQ_DEFAULT_PASS: rabbit
-    networks:
-      - earthquake_network
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
 networks:
   earthquake_network:
